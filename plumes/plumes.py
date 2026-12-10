@@ -25,6 +25,8 @@ qi = [1.0, 1.0]
 mi = [1.0, 1.0]
 widthRatio = 0.2  # the B bubble has a width equal Radius_B*2*widthRatio
 Epsilon = 1e-8
+CELLS = (50, 50)  # coarsest level
+DL = (0.4, 0.4)  # coarsest level
 
 
 def slot(x):
@@ -111,10 +113,12 @@ def vtBack(x, y):
 
 def config():
     sim = Simulation(
-        time_step=0.002,  # {"mode": "adaptive", "cfl_wave": 0.5} is not available for hybrid yet
+        time_step=0.01,  # coarsest level (dl=0.4); decrease only if needed
         final_time=20.0,
-        cells=(100, 100),
-        dl=(0.2, 0.2),
+        cells=CELLS,  # 20x20 domain, L0 dl=0.4 -> L1 dl=0.2 -> L2 dl=0.1
+        dl=DL,
+        refinement="tagging",
+        max_nbr_levels=3,
         hyper_resistivity=0.002,
         resistivity=0.001,
         diag_options={"format": "phareh5",

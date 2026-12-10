@@ -1,0 +1,72 @@
+
+
+
+
+
+
+in this directory, I have a plume.py that is the initialisation of a short run (about 20 minutes) needed to evaluate how physics is going and to develop some graphical scripts.
+first, I would like you to modify plume.py so that it can run with three levels of refinement, with a grid size 0.4, 0.2 and 0.1. thius will of course need to enhance the time step for the coarsest level and I would suggest as a first try 0.01. this value will have to be decreased only if needed.
+second, there is a GetMagneticFlux in run.py that calculate the vector potential. I owuld like a script to plot the density with the plot function of a hierarchy, and overplot the iso-contours of AZ
+
+
+I have a new task for you
+I this run, in plumes.py, the center of the single plasma plume is given in the list Centers (containing only 1 center).
+I want to calculkate for every point of the simulation on the finest level, de position r = sqrt(x^2+y^2) relative to the center.
+then for whatever hierarchy (like the one containing the density value) given as entry of a dedicated finction, I want to calculate an histogram for the value of the given hierarchy at position r.
+the min and max value of r should be 0 and half of cells*dl, that is 10 in this case.
+later, I want to be able to reuse this histogram function for whatever other hierachy, including a ScalarField or a given component of a VectorField.
+I want alsoi to distinguish the calculation of the histogram that should be written in a dedicated array and the graphical script to make the associated plot.
+
+
+The radial histogram now has two scripts in /home/smets/far/farMe/plumes/: one computes it, the other plots it. I tested the computation on synthetic data. I haven't run it on real hierarchy output, so flat_finest_field and the real hierarchy objects are untested. The plot script is untested too.
+
+plumes.py
+- I added the constants CELLS and DL and used them in config(). The histogram code needs them to get r_max.
+
+radial_histogram.py (computation only, no graphics)
+- radial_histogram(hier, time, qty=None, nr=50, nv=60, vrange=None) takes any hierarchy with a single quantity: a ScalarField, one component of a VectorField such as run.GetB(t).x, or a raw hierarchy with qty="Bx".
+- It takes the finest data available at each point using flat_finest_field. That means level 2 where it exists and coarser levels elsewhere. It then computes r = sqrt((x-xc)² + (y-yc)²) from Centers[0].
+- The r bins run from 0 to r_max = 0.5*cells*dl = 10.
+- It returns a dict with these arrays:
+  - counts[nr, nv]: the 2D histogram of (r, value).
+  - r_edges and v_edges: the bin edges.
+  - mean[nr] and std[nr]: the mean and standard deviation of the value in each r bin.
+- save(h, "file.npz") and load(...) write and read the dict.
+- Run as a script, it writes hist_ni_t*.npz for the density.
+
+plot_radial_histogram.py (graphics only)
+- It reads the .npz files. For each one it draws the counts on a log colour scale with the mean profile overlaid.
+- Run it as python plot_radial_histogram.py hist_ni_t0.npz hist_ni_t10.npz.
+
+I read "histogram for the value at position r" as a 2D histogram of value against r, with the mean profile as a by-product. If you wanted only the mean profile, the mean array already has it. I can change the output if you meant something else.
+
+Both scripts import from plumes, so run them from this directory with the same PYTHONPATH as before.
+
+...
+
+Your image is the radial_histogram.png I just produced. I ran radial_histogram.py on plumes.run, which covers t = 0 to 20. It wrote hist_ni_t0.npz, hist_ni_t5.npz, hist_ni_t10.npz and hist_ni_t20.npz, and the plot script drew the four panels.
+
+What the plot shows
+- t = 0: the main branch is the expected profile. The density is 1.0 at the center and falls to the 0.2 background at r ≈ 8.
+- By t = 5: the density inside the plume has dropped to about 0.4, with a dip near 0.2 at r ≈ 6.5–7 and about 0.27 outside.
+- t = 5, 10, 20: the profile barely changes after t = 5. The plume settles into a quasi-steady state early.
+
+Something looks wrong
+Each panel shows detached side branches at low values. At t = 0 there is a blob near 0.4 around r ≈ 2–3.5 and a band near 0.1 for r > 6. At t = 0 the density is analytic, so there should be one branch and nothing else. Those points don't lie on it.
+
+I haven't diagnosed this. My guess is that these are points where the value is only partly accumulated, such as patch or level borders where the density deposit is incomplete. flat_finest_field trims ghost cells, but I haven't checked that it removes all of them here. It could also be points taken from a coarser level where the finer one overlaps.
+
+To check, I can colour the histogram points by AMR level or by distance to the patch border. That would show whether the extra branches come from specific places. Should I do that?
+
+...
+
+The levels settle part of it. In all four times the detached branches are entirely level 2 (green). L0 (blue) and L1 (orange) points all sit on the main curve. The L2 cloud itself also sits on the main curve. Only the side blobs are off.
+
+- They are about half the expected value. At t = 0 the analytic density near r ≈ 3 is about 0.8, and the blob sits at about 0.4. The band at r > 6 is at about 0.1, against 0.2 for the background. The factor is close to 0.5 both times.
+- They are already there at t = 0 and stay in the same r ranges up to t = 20. The cause is therefore a fixed geometric feature, not the plasma dynamics.
+
+This fits my earlier guess: finest-level cells at a patch edge, where only part of the particle deposit reaches the density. I haven't shown that these points lie on L2 patch edges. The data so far only show that they are L2 and that they have half the expected density.
+
+Next check: plot the (x, y) positions of the outlier points (for example at t = 0, value < 0.7 × the analytic profile) over the L2 patch boxes. If they line up with patch borders, it points to a density deposit or ghost-handling problem on L2 patches. If so, I'd look at whether flat_finest_field should trim more than ghosts_nbr - 1 cells. It could also be a real problem in PHARE that is worth reporting. Do you want me to do that check?
+
+
